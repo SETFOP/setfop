@@ -1,1 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="description" content="SheetSQL by SETFOP — Local-first spreadsheet-to-SQL workbench.">
+  <title>SheetSQL by SETFOP — Local-First Spreadsheet-to-SQL Workbench</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./js/app.js"></script>
+</head>
+<body data-mode="shell" data-workspace-state="offline">
 
+  <!-- Mode / Engine Status Banner -->
+  <aside id="mode-banner" class="offline-banner" data-role="mode-banner" aria-label="Engine and Mode Status">
+    <span id="mode-pill" class="offline-pill" data-role="mode-pill">Engine Offline</span>
+    <span id="mode-banner-text" data-role="mode-message">
+      Local engine not detected at <code>127.0.0.1:8765</code> or running in static shell mode. Start the local WSL engine to work with a workspace, or inspect the README for local startup.
+    </span>
+  </aside>
+
+  <!-- Primary Navigation Header -->
+  <header class="site-header">
+    <a class="brand" href="./index.html" aria-label="SheetSQL Home">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+          <path d="M3 9h18"></path>
+          <path d="M3 15h18"></path>
+          <path d="M9 9v12"></path>
+        </svg>
+      </div>
+      <div class="brand-title-group">
+        <span class="brand-name">
+          SheetSQL
+          <span class="version-tag">V1</span>
+        </span>
+        <span class="brand-sub">by SETFOP &middot; Local-First Spreadsheet-to-SQL Workbench</span>
+      </div>
+    </a>
+
+    <div class="header-meta">
+      <div id="workspace-status" class="workspace-status" data-role="workspace-status" role="status" aria-live="polite">
+        <span class="status-indicator" data-role="status-indicator" aria-hidden="true"></span>
+        <span class="status-label">Status:</span>
+        <span id="workspace-status-value" class="status-value" data-role="status-value">Offline</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="main-container">
+
+    <!-- Overview Hero -->
+    <section class="hero-card" aria-labelledby="hero-heading">
+      <div class="hero-copy">
+        <p class="hero-eyebrow">Local-First Workbench</p>
+        <h1 id="hero-heading">Query local spreadsheets with SQL on your machine.</h1>
+        <p id="hero-description" data-role="hero-description">
+          SheetSQL loads local workbooks (.xlsx, .xls, .csv, .ods) into SQLite tables via a local FastAPI engine bound to 127.0.0.1, keeping source files, SQL execution, and session audit logs local.
+        </p>
+      </div>
+
+      <div id="engine-notice" class="engine-notice-card" data-role="engine-notice" role="note">
+        <div class="engine-notice-title">
+          <span aria-hidden="true">&#9888;</span>
+          <span id="engine-notice-title-text" data-role="notice-title">Engine Unavailable in Static Shell</span>
+        </div>
+        <p id="engine-notice-text" class="engine-notice-text" data-role="notice-body">
+          Static pages do not run the local engine. When running locally against http://127.0.0.1:8765/, start the engine and provide your owner token to initialize or attach to a workspace.
+        </p>
+      </div>
+    </section>
+
+    <!-- Workbench Layout -->
+    <div class="workbench-grid">
+
+      <!-- Left Column: Spreadsheet Upload & Schema -->
+      <aside class="sidebar-stack" aria-label="Spreadsheet Upload and Schema">
+
+        <!-- Upload Spreadsheet Section -->
+        <section class="panel" aria-labelledby="upload-panel-title">
+          <div class="panel-header">
+            <h2 class="panel-title" id="upload-panel-title">Upload Spreadsheet</h2>
+            <span id="upload-panel-badge" class="panel-badge" data-role="upload-badge">Inactive</span>
+          </div>
+          <div class="panel-body">
+            <div id="upload-dropzone" class="upload-dropzone" data-role="upload-dropzone">
+              <div class="upload-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+              </div>
+              <p class="upload-heading">Select a local spreadsheet</p>
+              <p class="upload-formats">Supported formats: .xlsx, .xls, .csv, .ods</p>
+
+              <div class="file-input-wrapper">
+                <label class="file-label-btn" for="spreadsheet-file-input" aria-disabled="true">
+                  Choose Spreadsheet File
+                </label>
+                <input
+                  id="spreadsheet-file-input"
+                  class="file-input-hidden"
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.ods"
+                  disabled
+                >
+              </div>
+            </div>
+
+            <p id="upload-status-note" class="upload-offline-note" data-role="upload-note">
+              Spreadsheet upload is inactive until a local engine connection and active workspace are established.
+            </p>
+          </div>
+        </section>
+
+        <!-- Schema & Tables Section -->
+        <section class="panel" aria-labelledby="schema-panel-title">
+          <div class="panel-header">
+            <h2 class="panel-title" id="schema-panel-title">Tables &amp; Schema</h2>
+            <span id="schema-table-count" class="panel-badge" data-role="schema-count">0 tables</span>
+          </div>
+          <div class="panel-body">
+            <div id="schema-container" class="schema-empty" data-role="schema-list">
+              <p>No workspace tables loaded.</p>
+            </div>
+          </div>
+        </section>
+
+      </aside>
+
+      <!-- Right Column: SQL Editor, Results & Activity -->
+      <div class="workspace-stack">
+
+        <!-- SQL Workbench Section -->
+        <section class="panel" aria-labelledby="workbench-panel-title">
+          <div class="panel-header">
+            <h2 class="panel-title" id="workbench-panel-title">SQL Editor</h2>
+            <span id="sql-mode-badge" class="panel-badge" data-role="sql-badge">Engine Inactive</span>
+          </div>
+
+          <div class="editor-toolbar">
+            <div class="editor-info">
+              <span class="editor-label">Statement</span>
+            </div>
+            <div class="editor-actions">
+              <button id="run-sql-btn" type="button" class="btn btn-primary" data-action="run-sql" disabled>Run</button>
+            </div>
+          </div>
+
+          <div class="sql-editor-surface">
+            <label for="sql-query-input" class="file-input-hidden">SQL statement</label>
+            <textarea
+              id="sql-query-input"
+              class="sql-textarea"
+              spellcheck="false"
+              aria-label="SQL statement"
+              disabled
+              placeholder="Enter a SQL statement..."
+            ></textarea>
+
+            <div class="editor-footer-bar">
+              <span id="sql-dialect-note" data-role="sql-dialect">Engine: SQLite (via local SheetSQL engine)</span>
+              <span id="sql-execution-note" data-role="sql-state-note">Unavailable while engine is offline</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Results & Activity Split -->
+        <div class="bottom-grid">
+
+          <!-- Query Results Section -->
+          <section class="panel" aria-labelledby="results-panel-title">
+            <div class="panel-header">
+              <h2 class="panel-title" id="results-panel-title">Query Results</h2>
+              <span id="results-row-count" class="panel-badge" data-role="results-count">0 rows</span>
+            </div>
+            <div class="panel-body">
+              <div id="results-container" class="table-wrapper" data-role="results-grid">
+                <div class="empty-state-box">
+                  <strong>No query results</strong>
+                  Connect to a running local engine and run a SQL query to view results.
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Workspace Activity Section -->
+          <section class="panel" aria-labelledby="activity-panel-title">
+            <div class="panel-header">
+              <h2 class="panel-title" id="activity-panel-title">Workspace Activity</h2>
+              <span id="activity-badge" class="panel-badge" data-role="activity-badge">Log</span>
+            </div>
+            <div class="panel-body">
+              <ul id="activity-list" class="activity-list" data-role="activity-log">
+                <li class="activity-item">
+                  <span class="activity-dot warn" aria-hidden="true"></span>
+                  <div class="activity-content">
+                    <span class="activity-title">Local engine not connected</span>
+                    <span class="activity-meta">Activity log unavailable until engine is active</span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </section>
+
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <span>SheetSQL V1 by SETFOP</span>
+    <span id="footer-status" data-role="footer-status">Local-First Spreadsheet-to-SQL Workbench</span>
+  </footer>
+
+</body>
+</html>
