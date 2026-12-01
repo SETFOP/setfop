@@ -1,0 +1,7 @@
+# SheetSQL engine runtime dependencies (exact pins; provisional until the
+# reader/writer spikes fix final versions — ARCHITECTURE §4).
+# Stdlib-only modules (sqlite3, csv, zipfile, hashlib, secrets, hmac,
+# subprocess, resource, fcntl) are not listed.
+fastapi==0.115.6
+uvicorn==0.34.0
+pydantic==2.10.4
