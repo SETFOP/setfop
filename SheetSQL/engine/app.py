@@ -17,8 +17,10 @@ import os
 import shutil
 import sqlite3
 import threading
+import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
+from starlette.concurrency import run_in_threadpool
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -37,6 +39,7 @@ from errors import (
     InternalError,
     InvalidRequestError,
     NotInRecoveryError,
+    PayloadTooLargeError,
     RecoveryRequiredError,
     SheetSQLError,
     UnauthorizedError,
@@ -216,21 +219,35 @@ async def security_middleware(request: Request, call_next):
     if fetch_site is not None and fetch_site not in ("same-origin", "none"):
         return _error_response(ForbiddenOriginError("cross-site request"))
 
-    # Auth: everything except /health and whitelisted static files.
-    if path != "/api/v1/health" and not _is_static(path):
+    # Unknown paths outside the documented routes return 404 before auth.
+    if (
+        path not in STATIC_FILES
+        and path not in ("/health", "/shutdown")
+        and not path.startswith("/api/v1/")
+    ):
+        return Response(status_code=404)
+
+    # Only /health and whitelisted static files are unauthenticated.
+    if path != "/health" and not _is_static(path):
         auth = request.headers.get("authorization", "")
         token = auth[7:] if auth.startswith("Bearer ") else None
         if not token or not manager.verify_token(token):
-            return _error_response(UnauthorizedError("missing or invalid token"))
+            return _error_response(
+                UnauthorizedError("missing or invalid token")
+            )
 
-    if manager.shutting_down and path != "/api/v1/health":
-        return _error_response(EngineBusyError("engine is shutting down"))
+    # Reject requests while the engine is shutting down.
+    if manager.shutting_down and path != "/health":
+        return _error_response(
+            EngineBusyError("engine is shutting down")
+        )
 
     response = await call_next(request)
+
     for key, value in SECURITY_HEADERS.items():
         response.headers.setdefault(key, value)
-    return response
 
+    return response
 
 # ---------------------------------------------------------------------------
 # Exception handlers → contract envelope
@@ -432,7 +449,7 @@ def _register_static(app: FastAPI) -> None:
 def _register_routes(app: FastAPI) -> None:
     _register_static(app)
 
-    @app.get("/api/v1/health")
+    @app.get("/health")
     def health() -> dict:
         if manager is not None and manager.shutting_down:
             return JSONResponse(status_code=503,
@@ -500,17 +517,42 @@ def _register_routes(app: FastAPI) -> None:
     async def upload_file(request: Request) -> dict:
         ws = current_workspace(request)
         require_active(ws)
+
         filename = request.query_params.get("filename")
         if not filename:
-            raise InvalidRequestError("filename query parameter is required")
+            raise InvalidRequestError(
+                "filename query parameter is required"
+            )
+
         confirm_duplicate = request.query_params.get(
-            "confirm_duplicate", "false") == "true"
+            "confirm_duplicate", "false"
+        ) == "true"
+
         with manager.gate.upload():
-            stream = _SyncStream(request.stream())
-            with stream:
-                return manager.store_original(
-                    ws, stream, filename=filename,
-                    confirm_duplicate=confirm_duplicate)
+            with tempfile.TemporaryFile(
+                mode="w+b", dir=cfg.tmp_dir
+            ) as stream:
+                size = 0
+
+                async for chunk in request.stream():
+                    size += len(chunk)
+
+                    if size > cfg.max_upload_bytes:
+                        raise PayloadTooLargeError(
+                            "upload exceeded MAX_UPLOAD_BYTES"
+                        )
+
+                    stream.write(chunk)
+
+                stream.seek(0)
+
+                return await run_in_threadpool(
+                    manager.store_original,
+                    ws,
+                    stream,
+                    filename=filename,
+                    confirm_duplicate=confirm_duplicate,
+                )
 
     @app.get("/api/v1/workspaces/{workspace_id}/files")
     def list_files(request: Request) -> dict:
@@ -577,7 +619,7 @@ def _register_routes(app: FastAPI) -> None:
                      'attachment; filename="sheetsql_session_log.md"'},
         )
 
-    @app.post("/api/v1/shutdown", status_code=202)
+    @app.post("/shutdown", status_code=202)
     def shutdown(body: ConfirmBody) -> dict:
         if not body.confirm:
             raise ConfirmationRequiredError("confirm=true required")
@@ -600,49 +642,6 @@ def _content_disposition(filename: str) -> str:
     return (f'attachment; filename="{ascii_fallback}"; '
             f"filename*=UTF-8''{quote(filename)}")
 
-
-class _SyncStream:
-    """Adapt FastAPI's async byte stream to a blocking .read() iterator.
-
-    Chunks are pulled by a background thread through a bounded queue, so the
-    size limit is enforced while streaming, without trusting Content-Length.
-    """
-
-    _SENTINEL = object()
-
-    def __init__(self, agen) -> None:
-        import queue
-        self._queue = queue.Queue(maxsize=8)
-        self._thread = threading.Thread(target=self._pump, args=(agen,),
-                                        daemon=True)
-        self._thread.start()
-
-    def _pump(self, agen) -> None:
-        import asyncio
-
-        async def pull():
-            async for chunk in agen:
-                self._queue.put(chunk)
-            self._queue.put(self._SENTINEL)
-
-        try:
-            asyncio.run(pull())
-        except Exception:
-            self._queue.put(self._SENTINEL)
-
-    def read(self, size: int = -1) -> bytes:
-        if size not in (-1, 1 << 20):
-            raise ValueError("read(size) supports -1 or 1 MiB only")
-        item = self._queue.get()
-        if item is self._SENTINEL:
-            return b""
-        return item
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
 
 
 # ---------------------------------------------------------------------------
